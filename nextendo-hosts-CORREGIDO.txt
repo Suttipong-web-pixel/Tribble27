@@ -1,0 +1,65 @@
+# ============================================================
+#  NEXTENDO NETWORK - Atmosphere DNS-MITM (mode NEXTENDO)
+#  Reproducido 1:1 desde el codigo real de Nextendo (Prelude-Nro / nextendo_apply.c)
+#  con tu IP de mock = 192.168.137.1. Regla Atmosphere: la ULTIMA linea que matchea gana.
+#    '*' = 0+ caracteres
+#
+#  >>> CLAVE (tu bug "es necesario actualizar la consola"):
+#      La seccion 4 (d4c / actualizacion de sistema) NO se redirige a proposito.
+#      Changelog Nextendo v2.0.3: "Fix phantom update popup. Let d4c resolve to real
+#      Nintendo. nim no recibe meta de actualizacion -> popup fantasma."
+#      Si rediriges d4c (sun/aqua/atumn) al mock, nim guarda un FLAG PERSISTENTE y la
+#      consola pide actualizar para siempre. NO pongas ninguna linea d4c aqui.
+# ============================================================
+
+# --- 1) Todo Nintendo -> servidor mock (192.168.137.1) ---
+192.168.137.1    *.nintendo.com
+192.168.137.1    *.nintendo.co.jp
+192.168.137.1 accounts.nintendo.com
+192.168.137.1 api.accounts.nintendo.com
+192.168.137.1 m-lp1.baas.nintendo.com
+192.168.137.1 e0d67c509fb203858ebcb2fe3f88c2aa.baas.nintendo.com
+192.168.137.1 cdn-image-e0d67c509fb203858ebcb2fe3f88c2aa.baas.nintendo.com
+192.168.137.1 capi.lp1.op2.nintendo.net
+192.168.137.1 storage.hac.lp1.scsi.srv.nintendo.net
+192.168.137.1 val.hac.penne.srv.nintendo.net
+192.168.137.1 god.hac.lp1.penne.srv.nintendo.net
+192.168.137.1 dauth-lp1.ndas.srv.nintendo.net
+192.168.137.1 aauth.hac.lp1.ndas.srv.nintendo.net
+192.168.137.1    *.srv.nintendo.net
+192.168.137.1    *srv.nintendo.net
+192.168.137.1 g2*.s.n.srv.nintendo.net
+192.168.137.1 g2b309e01-lp1.s.n.srv.nintendo.net
+192.168.137.1 g23380901-lp1.s.n.srv.nintendo.net
+192.168.137.1 g2ee2e300-lp1.s.n.srv.nintendo.net
+192.168.137.1 g26cfaf00-lp1.s.n.srv.nintendo.net
+192.168.137.1 g20de2100-lp1.s.n.srv.nintendo.net
+192.168.137.1 t-dce9377b-lp1.lp1.t.npln.srv.nintendo.net
+192.168.137.1 t-adf89f68-lp1.lp1.t.npln.srv.nintendo.net
+192.168.137.1 gw.hac.lp1.vermillion.srv.nintendo.net
+192.168.137.1 val.hac.lp1.penne.srv.nintendo.net
+192.168.137.1 fro-3.hac.lp1.penne.srv.nintendo.net
+192.168.137.1 dragons.hac.lp1.dragons.nintendo.net
+192.168.137.1    *.npln.nintendo.net
+192.168.137.1 gamesync.npln.nintendo.net
+
+# --- 2) NAT-check #2 (SOLO para online NEX tipo MK8/Splatoon; para cuenta/FC27 es
+#        irrelevante). Nextendo exige una SEGUNDA IP distinta aqui o MK8 da test-103.
+#        Si algun dia haces online NEX, pon una IP diferente a la de arriba. Para
+#        cuenta/actualizacion/FC27 puedes dejarlo igual sin problema. ---
+192.168.137.1  nncs2-*.n.n.srv.nintendo.net
+
+# --- 3) ANTI-BAN : telemetria -> agujero negro ---
+0.0.0.0          receive-%.dg.srv.nintendo.net
+0.0.0.0          receive-%.er.srv.nintendo.net
+
+# --- 4) d4c (ACTUALIZACION DE SISTEMA) -> NO REDIRIGIR <<< ESTE ES EL FIX ---
+# NO pongas ninguna linea d4c. NO uses 0.0.0.0 tampoco: nim guarda un flag persistente.
+# Deja que sun/aqua/atumn.*.d4c.nintendo.net resuelvan al Nintendo REAL. Asi la consola
+# se ve como "ultima version" y NO pide actualizar.
+
+# --- 5) conntest (chequeo de conectividad del navegador) -> mock ---
+# El Nintendo real a veces bloquea el conntest -> "Funcion no disponible".
+# El mock debe responder 200 OK + cabecera  X-Organization: Nintendo
+192.168.137.1 conntest.nintendowifi.net
+192.168.137.1 ctest.cdn.nintendo.net

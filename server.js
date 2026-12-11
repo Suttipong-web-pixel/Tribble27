@@ -362,37 +362,32 @@ const NX = (() => {
       // resto sin implementar: 404-log para capturar el siguiente paso.
     }
 
-    // --- sun/aqua/atumn (d4c.nintendo.net): chequeo de actualizacion de SISTEMA.
-    // HALLAZGO (pcap): atumn.hac.lp1.d4c.nintendo.net NO estaba en el hosts del
-    // dns.mitm -> iba a un servidor REAL de Nintendo, que rechaza este dispositivo
-    // falso -> es la causa mas probable de "es necesario actualizar la consola".
-    // Esquema real (kinnay/NintendoClients wiki, Sun/Aqua/Atumn-Server):
-    //   sun.*   GET /v1/system_update_meta?device_id=X
-    //           -> {timestamp, system_update_metas:[{title_id, title_version}]}
-    //   aqua.*  GET /required_system_update_meta?device_id=X
-    //           -> {contents_delivery_required_title_id, contents_delivery_required_title_version}
-    //   atumn.* sirve el CONTENIDO de la actualizacion (NCAs) -- solo se toca si
-    //           sun/aqua piden una version mayor a la instalada.
-    // Devolvemos SIEMPRE title_version=0 (la minima posible): la consola concluye
-    // "no hay actualizacion mas nueva" / "ya cumplo el requisito" y nunca necesita
-    // descargar nada real de atumn.
-    if (host.startsWith('sun.') && host.includes('.d4c.')) {
-      log('[NX] sun /v1/system_update_meta -> title_version 0 (sin actualizacion)');
-      send({ timestamp: now(), system_update_metas: [{ title_id: '0100000000000816', title_version: 0 }] });
-      return true;
-    }
-    if (host.startsWith('aqua.') && host.includes('.d4c.')) {
-      log('[NX] aqua /required_system_update_meta -> title_version 0 (requisito trivial)');
-      send({ contents_delivery_required_title_id: '0100000000000816', contents_delivery_required_title_version: 0 });
-      return true;
-    }
-    if (host.startsWith('atumn.') && host.includes('.d4c.')) {
-      // No deberiamos llegar aqui si sun/aqua ya dijeron "version 0", pero por si
-      // acaso: HEAD -> 200 sin cuerpo (como bvc), GET -> contenido vacio.
-      log(`[NX] atumn ${pathname} -> stub (no deberia pedirse, version=0 en sun/aqua)`);
-      if (req.method === 'HEAD') { res.writeHead(200, { 'content-length': '0' }); res.end(); return true; }
-      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': '0' }); res.end();
-      return true;
+    // --- d4c (sun/aqua/atumn.*.d4c.nintendo.net) = ACTUALIZACION DE SISTEMA ---
+    // NO lo manejamos a proposito. El codigo real de Nextendo (Prelude-Nro,
+    // nextendo_apply.c seccion 4 + changelog nextendo_update.h v2.0.3) demuestra que
+    // d4c NUNCA se redirige al mock: debe resolver al Nintendo REAL. Si lo rediriges
+    // (o lo mandas a 0.0.0.0), el servicio nim no recibe meta de actualizacion valida
+    // y guarda un FLAG PERSISTENTE -> "es necesario actualizar la consola" para siempre
+    // (el "phantom update popup" que ellos arreglaron en v2.0.3). El fix es a nivel de
+    // hosts file (no listar d4c), no aqui. Por eso no hay handler sun/aqua/atumn.
+
+    // --- conntest (chequeo de conectividad del navegador/sistema) ---
+    // Nextendo lo redirige al mock (nextendo_apply.c seccion 5) porque el Nintendo real
+    // a veces lo bloquea -> "Funcion no disponible". Debe responder 200 + X-Organization:
+    // Nintendo. Hosts: conntest.nintendowifi.net y ctest.cdn.nintendo.net.
+    if (host === 'conntest.nintendowifi.net' || host.startsWith('ctest.') ||
+        host.includes('.ctest.') || host === 'ctest.cdn.nintendo.net') {
+      log(`[NX] conntest ${host}${pathname} -> 200 X-Organization: Nintendo`);
+      const bodyC = Buffer.from(
+        '<html><head><title>Conntest</title></head><body>ok</body></html>', 'utf8');
+      if (req.method === 'HEAD') {
+        res.writeHead(200, { 'content-type': 'text/html', 'x-organization': 'Nintendo',
+          'content-length': String(bodyC.length) });
+        res.end(); return true;
+      }
+      res.writeHead(200, { 'content-type': 'text/html', 'x-organization': 'Nintendo',
+        'content-length': String(bodyC.length) });
+      res.end(bodyC); return true;
     }
 
     // --- eShop (beach) / BCAT (bcat-topics, bcat-list): stubs sin contenido ---
@@ -589,7 +584,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v19 (sun/aqua/atumn: sin actualizacion de sistema) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v20 (d4c NO redirigido = fix popup actualizar; conntest X-Organization) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
