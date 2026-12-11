@@ -362,11 +362,22 @@ const NX = (() => {
       // resto sin implementar: 404-log para capturar el siguiente paso.
     }
 
-    // --- eShop (beach) / BCAT (bcat-topics, bcat-list, bvc): stubs sin contenido ---
+    // --- eShop (beach) / BCAT (bcat-topics, bcat-list): stubs sin contenido ---
     if (host.startsWith('beach.')) { log(`[NX] eshop ${pathname} -> stub vacio`); send({}); return true; }
-    if (host.startsWith('bcat-topics') || host.startsWith('bcat-list') || host.startsWith('bvc-')) {
+    if (host.startsWith('bcat-topics') || host.startsWith('bcat-list')) {
       log(`[NX] bcat ${host}${pathname} -> sin topics/listas`);
       send({ topics: [], list: [] }); return true;
+    }
+    // --- bvc (CDN de verificacion de version, ej. HEAD /23-5-0 = firmware 23.5.0):
+    // es un chequeo de version via CDN estatico, no un endpoint JSON. Un HEAD no
+    // debe llevar cuerpo -- mandarle JSON (como hacia el stub de bcat) es invalido
+    // y es sospechoso de causar el mensaje "es necesario actualizar la consola".
+    // Devolvemos 200 sin cuerpo (como si el recurso de esa version existiera).
+    if (host.startsWith('bvc-')) {
+      log(`[NX] bvc ${host}${pathname} -> 200 sin cuerpo (ok de version)`);
+      res.writeHead(200, { 'content-length': '0' });
+      res.end();
+      return true;
     }
     // --- pegasus (desconocido para nosotros): stub ---
     if (host.startsWith('pegasus.')) { log(`[NX] pegasus ${pathname} -> stub vacio`); send({}); return true; }
@@ -393,6 +404,17 @@ const NX = (() => {
         Object.keys(qp).find((k) => /^npf|:\/\//.test(qp[k] || ''));
       const redirectTarget = redirectKey ? qp[redirectKey] : null;
       const state = qp.state || qp.nonce || '';
+      // POST a un endpoint de API JSON (ej. /v1/devices/initialize), NO al formulario
+      // de login HTML. HALLAZGO (log v16): mandarle la pagina HTML generica aqui
+      // (como hacia antes el fallthrough de abajo) causaba 2 reintentos con backoff
+      // ("socket hang up") justo despues, y es sospechoso de causar el mensaje
+      // "es necesario actualizar la consola" -- la consola probablemente interpreta
+      // un fallo persistente de /devices/initialize como setup incompleto.
+      if (req.method === 'POST' && !pathname.endsWith('/login')) {
+        log(`[NX] VERMILLION ${pathname} -> 200 json (init/otro, no login)`);
+        send({ result: 'ok' });
+        return true;
+      }
       if (req.method === 'POST' && pathname.endsWith('/login')) {
         const code = 'nxlogin' + randHex(16);
         const sep = redirectTarget && redirectTarget.includes('#') ? '&' : '#';
@@ -486,7 +508,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v16 (+ vermillion login web, eshop/bcat/pegasus/penne stubs) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v17 (fix vermillion devices/initialize JSON + bvc HEAD sin cuerpo) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
