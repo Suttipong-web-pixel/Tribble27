@@ -25,6 +25,7 @@ const tls = require('tls');
 const net = require('net');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const PORT = process.env.PORT || 443;
 // El juego, ademas de la conexion HTTPS en 443 (spring25.client.blazeredirector),
@@ -152,6 +153,149 @@ function redirectorEnvXml() {
     '</getredirectorenvresponse>\n';
 }
 
+// ===================== Identidad Nintendo (dauth/aauth/dcert/acert/dragons/baas) =====================
+// Portado byte-por-byte de nx-dauth (Nextendo): cadena de auth device/app AUTO-FIRMADA. Los tokens
+// son JWT RS256 cuyo `jku` apunta a /keys de ESTE server -> la consola valida con NUESTRA clave
+// publica, nunca una clave de Nintendo. La cripto de dispositivo (mac/challenge) se IGNORA.
+// Requiere disable_ca_verification en la consola para que confie en nuestro cert.
+const NX = (() => {
+  const b64url = (buf) => Buffer.from(buf).toString('base64url');
+  const randB64 = (n) => crypto.randomBytes(n).toString('base64url');
+  const randHex = (n) => crypto.randomBytes(n).toString('hex');
+  const uuid4 = () => crypto.randomUUID();
+  const now = () => Math.floor(Date.now() / 1000);
+
+  function loadOrGenKey(p) {
+    try { return fs.readFileSync(p, 'utf8'); } catch (e) {}
+    const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    try { fs.writeFileSync(p, pem, { mode: 0o600 }); } catch (e) {}
+    log(`[NX] clave RSA generada en ${p}`);
+    return pem;
+  }
+  function pubJwk(privPem) { return crypto.createPublicKey(privPem).export({ format: 'jwk' }); } // {kty,n,e}
+  function jwksFor(privPem, kid) {
+    const j = pubJwk(privPem);
+    return JSON.stringify({ keys: [{ kty: 'RSA', use: 'sig', alg: 'RS256', kid, n: j.n, e: j.e }] });
+  }
+  function signJWT(header, payload, privPem) {
+    const data = b64url(JSON.stringify(header)) + '.' + b64url(JSON.stringify(payload));
+    const sig = crypto.sign('RSA-SHA256', Buffer.from(data), privPem);
+    return data + '.' + b64url(sig);
+  }
+
+  const dir = __dirname;
+  const dcertKey = loadOrGenKey(path.join(dir, 'dcert_key.pem'));
+  const acertKey = loadOrGenKey(path.join(dir, 'acert_key.pem'));
+  const baasKey  = loadOrGenKey(path.join(dir, 'baas_signing_key.pem'));
+  const dcertKid = process.env.DCERT_KID || 'nx-dcert-1';
+  const acertKid = process.env.ACERT_KID || 'nx-acert-1';
+  const dcertJWKS = jwksFor(dcertKey, dcertKid);
+  const acertJWKS = jwksFor(acertKey, acertKid);
+  // BAAS: misma clave publicada bajo varios kid (como baas-jwks de Nextendo).
+  const baasJWKS = (() => {
+    const j = pubJwk(baasKey);
+    const mk = (kid) => ({ kty: 'RSA', use: 'sig', alg: 'RS256', kid, n: j.n, e: j.e });
+    return JSON.stringify({ keys: [
+      mk(process.env.BAAS_KID || 'nextendo-baas-key-1'),
+      mk('00000000-0000-0000-0000-000000000002'),
+      mk('00000000-0000-0000-0000-000000000003'),
+    ]});
+  })();
+
+  const deviceID = process.env.NX_DEVICE_ID || '4e457800deadbeef';
+  const serial   = process.env.NX_SERIAL   || 'XAW10000000000';
+  const x5t      = process.env.NX_X5T      || 'lkYHqHf2uXjNZ2UeDnW83GT_wa3-dH1KtPLVgxao3Rs';
+
+  const mkDeviceToken = (clientID) => signJWT(
+    { jku: 'https://dcert-lp1.ndas.srv.nintendo.net/keys', kid: dcertKid, typ: 'JWT', alg: 'RS256' },
+    { sub: deviceID, iss: 'dauth-lp1.ndas.srv.nintendo.net', aud: clientID,
+      exp: now() + 86400, iat: now() - 600, jti: uuid4(),
+      nintendo: { sn: serial, pc: 'HAC', dt: 'NX Prod 1', 'x5t#S256': x5t, esv: randB64(33), ist: false } },
+    dcertKey);
+  const mkAppToken = (appID, appVer) => signJWT(
+    { jku: 'https://acert-lp1.ndas.srv.nintendo.net/keys', kid: acertKid, typ: 'JWT', alg: 'RS256' },
+    { sub: appID, iat: now() - 600, exp: now() + 86400, iss: 'aauth-lp1.ndas.srv.nintendo.net',
+      jti: uuid4(), typ: 'application_auth_token', dvc: { di: deviceID, sn: serial },
+      nintendo: { ai: appID, av: appVer, at: now(), edi: randB64(60), tbn: randB64(16), tbh: randB64(32),
+        opp: 'MEMBERSHIP_REQUIRED', ph: 'SYSTEM', di: deviceID, sn: serial, pc: 'HAC', dt: 'NX Prod 1', ist: false, esv: randB64(33) } },
+    acertKey);
+  const mkContentsToken = (appID) => signJWT(
+    { jku: 'https://acert-lp1.ndas.srv.nintendo.net/keys', kid: acertKid, typ: 'JWT', alg: 'RS256' },
+    { sub: appID, iss: 'dragons.hac.lp1.dragons.nintendo.net',
+      iat: now() - 600, exp: now() + 86400, jti: uuid4(), typ: 'contents_authorization_token',
+      nintendo: { ai: appID, di: deviceID, sn: serial } },
+    acertKey);
+
+  const isNintendo = (host) => /\.nintendo\.(net|com)$/.test(host);
+
+  // Devuelve true si la peticion era de Nintendo y ya se respondio.
+  function handle(host, pathname, body, req, res) {
+    const send = (obj, code = 200) => {
+      res.writeHead(code, { 'content-type': 'application/json' });
+      res.end(typeof obj === 'string' ? obj : JSON.stringify(obj));
+    };
+    // dcert / acert JWKS
+    if (host.startsWith('dcert') && pathname === '/keys') { log('[NX] dcert /keys'); send(dcertJWKS); return true; }
+    if (host.startsWith('acert') && pathname === '/keys') { log('[NX] acert /keys'); send(acertJWKS); return true; }
+
+    // dauth
+    if (host.startsWith('dauth') && pathname === '/v8/challenge') {
+      log('[NX] dauth /v8/challenge'); send({ challenge: randB64(33), data: randB64(16) }); return true;
+    }
+    if (host.startsWith('dauth') && pathname === '/v8/device_auth_tokens') {
+      let j = {}; try { j = JSON.parse(body.toString('utf8') || '{}'); } catch (e) {}
+      const results = (j.token_requests || []).map((tr) => ({
+        client_id: tr.client_id, device_auth_token: mkDeviceToken(tr.client_id), expires_in: 86400 }));
+      log(`[NX] dauth /v8/device_auth_tokens -> ${results.length} token(s)`); send({ results }); return true;
+    }
+    if (host.startsWith('dauth') && pathname === '/v8/edge_tokens') {
+      let j = {}; try { j = JSON.parse(body.toString('utf8') || '{}'); } catch (e) {}
+      const exp = now() + 86400;
+      const results = (j.token_requests || []).map((tr) => ({
+        client_id: tr.client_id, vendor_id: tr.vendor_id,
+        dtoken: `exp=${exp}~acl=%2F%2A~data=sub=${deviceID}.sn=${serial}.pc=HAC.id=${uuid4()}~hmac=${randHex(32)}`,
+        expires_in: 86400 }));
+      log(`[NX] dauth /v8/edge_tokens -> ${results.length}`); send({ results }); return true;
+    }
+
+    // aauth (form-urlencoded)
+    if (host.startsWith('aauth') && pathname === '/v5/application_auth_token') {
+      const form = new URLSearchParams(body.toString('utf8'));
+      const appID = form.get('application_id') || '';
+      const appVer = form.get('application_version') || '';
+      log(`[NX] aauth /v5/application_auth_token appID=${appID} appVer=${appVer}`);
+      send({ expires_in: 86400, application_auth_token: mkAppToken(appID, appVer),
+        settings: [], online_play_policy: 'MEMBERSHIP_REQUIRED', policy_handler: 'SYSTEM' });
+      return true;
+    }
+
+    // dragons (licencia / derecho a jugar online)
+    if (host.startsWith('dragons')) {
+      if (pathname === '/v2/contents_authorization_token_for_aauth/issue') {
+        const appID = req.headers['nintendo-application-id'] || '0100f8f0000a2000';
+        log(`[NX] dragons contents_authorization_token appID=${appID}`);
+        send({ contents_authorization_token: mkContentsToken(appID) }); return true;
+      }
+      if (pathname === '/v2/elicense_archives/publish') { send({ elicense_archives: [] }); return true; }
+      if (pathname === '/v2/rights/publish_device_linked_elicenses') { send({ elicense_archives: [] }); return true; }
+      if (pathname.startsWith('/v2/elicense_archives/') && pathname.endsWith('/report')) { send('{}'); return true; }
+      if (pathname === '/v2/penne_id') { send({ id: 'nxd' + uuid4(), password: randB64(24) }); return true; }
+      if (pathname === '/v2/elicenses/exercise') { log('[NX] dragons elicenses/exercise -> 200 (derecho online)'); res.writeHead(200); res.end(); return true; }
+      if (pathname === '/v2/elicenses/migration_state') { send({ state: 'COMPLETED', migration_state: 'NONE' }); return true; }
+    }
+
+    // baas JWKS (solo las claves; el minteo del token baas/nsa lo capturamos con el 404-log)
+    if (host.includes('baas.nintendo.com') && (pathname === '/1.0.0/certificates' || pathname === '/1.0.0/internal_certificates')) {
+      log('[NX] baas JWKS'); send(baasJWKS); return true;
+    }
+    return false;
+  }
+
+  log(`[NX] dauth listo: dcertKid=${dcertKid} acertKid=${acertKid} deviceID=${deviceID} serial=${serial}`);
+  return { handle, isNintendo };
+})();
+
 server.on('request', (req, res) => {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
@@ -186,6 +330,19 @@ server.on('request', (req, res) => {
       return;
     }
 
+    // --- Identidad Nintendo (dauth / aauth / dcert / acert / dragons / baas) ---
+    const hostNoPort = (req.headers.host || req.headers[':authority'] || '').split(':')[0];
+    const pathname = url.split('?')[0];
+    if (NX.isNintendo(hostNoPort)) {
+      if (NX.handle(hostNoPort, pathname, body, req, res)) return;
+      // Host de Nintendo pero ruta que aun no manejamos: lo marcamos para portarlo
+      // (el BODY-HEX de arriba trae el cuerpo exacto). 404 como hace baas-jwks.
+      log(`[NX] !! NO MANEJADO ${req.method} ${hostNoPort}${pathname}  <- revisa BODY-HEX de arriba`);
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end('{}');
+      return;
+    }
+
     // Resto: 200 vacio por ahora (lo iremos completando segun los logs).
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end('{}');
@@ -193,7 +350,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v10 (captura gRPC) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v11 (Nintendo dauth/aauth/dragons + captura gRPC) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
