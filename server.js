@@ -351,7 +351,11 @@ const NX = (() => {
           user: { id: BAAS_USER_ID, createdAt: t - 86400, updatedAt: t, analyticsOptedIn: false, country: form.get('naCountry') || 'CO',
             language: 'en-US', timezone: { name: 'UTC', utcOffsetSeconds: 0 }, birthday: '1990-01-01', gender: 'unspecified', isChild: false },
           idToken: mkBaasIdToken(host, did, aat), accessToken: mkBaasUserToken(host, did), tokenType: 'Bearer' };
-        if (aat) resp.summary = { nintendo: { hasMembership: true } };
+        // Siempre con membresia activa: este login tambien se usa al CREAR/IMPORTAR el
+        // usuario en la consola (sin appAuthNToken todavia), y si en ese momento no viene
+        // el flag de membresia, la consola puede marcar el usuario como "sin online" para
+        // siempre en su perfil local, aunque despues mandemos tokens correctos.
+        resp.summary = { nintendo: { hasMembership: true } };
         send(resp); return true;
       }
       if (pathname === '/1.0.0/devices/snapshot') { log('[NX] baas /1.0.0/devices/snapshot -> {}'); send({}); return true; }
