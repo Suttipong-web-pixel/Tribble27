@@ -362,6 +362,39 @@ const NX = (() => {
       // resto sin implementar: 404-log para capturar el siguiente paso.
     }
 
+    // --- sun/aqua/atumn (d4c.nintendo.net): chequeo de actualizacion de SISTEMA.
+    // HALLAZGO (pcap): atumn.hac.lp1.d4c.nintendo.net NO estaba en el hosts del
+    // dns.mitm -> iba a un servidor REAL de Nintendo, que rechaza este dispositivo
+    // falso -> es la causa mas probable de "es necesario actualizar la consola".
+    // Esquema real (kinnay/NintendoClients wiki, Sun/Aqua/Atumn-Server):
+    //   sun.*   GET /v1/system_update_meta?device_id=X
+    //           -> {timestamp, system_update_metas:[{title_id, title_version}]}
+    //   aqua.*  GET /required_system_update_meta?device_id=X
+    //           -> {contents_delivery_required_title_id, contents_delivery_required_title_version}
+    //   atumn.* sirve el CONTENIDO de la actualizacion (NCAs) -- solo se toca si
+    //           sun/aqua piden una version mayor a la instalada.
+    // Devolvemos SIEMPRE title_version=0 (la minima posible): la consola concluye
+    // "no hay actualizacion mas nueva" / "ya cumplo el requisito" y nunca necesita
+    // descargar nada real de atumn.
+    if (host.startsWith('sun.') && host.includes('.d4c.')) {
+      log('[NX] sun /v1/system_update_meta -> title_version 0 (sin actualizacion)');
+      send({ timestamp: now(), system_update_metas: [{ title_id: '0100000000000816', title_version: 0 }] });
+      return true;
+    }
+    if (host.startsWith('aqua.') && host.includes('.d4c.')) {
+      log('[NX] aqua /required_system_update_meta -> title_version 0 (requisito trivial)');
+      send({ contents_delivery_required_title_id: '0100000000000816', contents_delivery_required_title_version: 0 });
+      return true;
+    }
+    if (host.startsWith('atumn.') && host.includes('.d4c.')) {
+      // No deberiamos llegar aqui si sun/aqua ya dijeron "version 0", pero por si
+      // acaso: HEAD -> 200 sin cuerpo (como bvc), GET -> contenido vacio.
+      log(`[NX] atumn ${pathname} -> stub (no deberia pedirse, version=0 en sun/aqua)`);
+      if (req.method === 'HEAD') { res.writeHead(200, { 'content-length': '0' }); res.end(); return true; }
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': '0' }); res.end();
+      return true;
+    }
+
     // --- eShop (beach) / BCAT (bcat-topics, bcat-list): stubs sin contenido ---
     if (host.startsWith('beach.')) { log(`[NX] eshop ${pathname} -> stub vacio`); send({}); return true; }
     if (host.startsWith('bcat-topics') || host.startsWith('bcat-list')) {
@@ -556,7 +589,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v18 (Penne real: login_tickets/frontlines + god accounts/links) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v19 (sun/aqua/atumn: sin actualizacion de sistema) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
