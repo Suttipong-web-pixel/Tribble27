@@ -162,6 +162,12 @@ server.on('request', (req, res) => {
     log(`[HEADERS] ${JSON.stringify(req.headers)}`);
     if (body.length) {
       log(`[BODY] (${body.length} bytes) texto: ${body.slice(0, 1024).toString('utf8').replace(/[^\x20-\x7e]/g, '.')}`);
+      // v10 CAPTURA gRPC: el cuerpo de una llamada gRPC es protobuf binario
+      // (framing: 1 byte compressed-flag + 4 bytes length BE + mensaje). El
+      // volcado en texto lo corrompe, asi que guardamos los bytes CRUDOS en hex
+      // y base64 para poder decodificar los numeros de campo del protobuf.
+      log(`[BODY-HEX] ${body.slice(0, 16384).toString('hex')}`);
+      log(`[BODY-B64] ${body.slice(0, 16384).toString('base64')}`);
     }
 
     // --- Redirector Blaze ---
@@ -187,7 +193,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v10 (captura gRPC) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
