@@ -192,11 +192,16 @@ const NX = (() => {
   const acertKid = process.env.ACERT_KID || 'nx-acert-1';
   const dcertJWKS = jwksFor(dcertKey, dcertKid);
   const acertJWKS = jwksFor(acertKey, acertKid);
-  // BAAS: misma clave publicada bajo varios kid (como baas-jwks de Nextendo).
+  // BAAS: misma clave publicada bajo varios kid. El kid del access token BAAS es FIJO
+  // (3083c1b2-...) segun la doc de ingenieria inversa (kinnay/NintendoClients).
+  const BAAS_ACCESS_KID = '3083c1b2-5d68-434b-be32-11f915570500';
+  const BAAS_ID_KID = process.env.BAAS_ID_KID || 'nx-baas-id-1';
   const baasJWKS = (() => {
     const j = pubJwk(baasKey);
     const mk = (kid) => ({ kty: 'RSA', use: 'sig', alg: 'RS256', kid, n: j.n, e: j.e });
     return JSON.stringify({ keys: [
+      mk(BAAS_ACCESS_KID),
+      mk(BAAS_ID_KID),
       mk(process.env.BAAS_KID || 'nextendo-baas-key-1'),
       mk('00000000-0000-0000-0000-000000000002'),
       mk('00000000-0000-0000-0000-000000000003'),
@@ -226,6 +231,16 @@ const NX = (() => {
       iat: now() - 600, exp: now() + 86400, jti: uuid4(), typ: 'contents_authorization_token',
       nintendo: { ai: appID, di: deviceID, sn: serial } },
     acertKey);
+
+  // --- BAAS (cuenta Nintendo / token de acceso del dispositivo) ---
+  // aud fijo = id de aplicacion BAAS de la consola (constante segun ingenieria inversa).
+  const BAAS_AUD = 'ed9e2f05d286f7b8';
+  const mkBaasAccessToken = (host) => signJWT(
+    { jku: `https://${host}/1.0.0/internal_certificates`, kid: BAAS_ACCESS_KID, typ: 'JWT', alg: 'RS256' },
+    { sub: BAAS_AUD, aud: BAAS_AUD, exp: now() + 10800, iat: now(), iss: `https://${host}`, jti: uuid4(),
+      typ: 'token', 'bs:grt': 1, 'bs:sts': [385],
+      nintendo: { dt: 'NX Prod 1', pc: 'HAC', di: deviceID, sn: serial, ist: false } },
+    baasKey);
 
   const isNintendo = (host) => /\.nintendo\.(net|com)$/.test(host);
 
@@ -283,11 +298,22 @@ const NX = (() => {
       if (pathname === '/v2/penne_id') { send({ id: 'nxd' + uuid4(), password: randB64(24) }); return true; }
       if (pathname === '/v2/elicenses/exercise') { log('[NX] dragons elicenses/exercise -> 200 (derecho online)'); res.writeHead(200); res.end(); return true; }
       if (pathname === '/v2/elicenses/migration_state') { send({ state: 'COMPLETED', migration_state: 'NONE' }); return true; }
+      if (pathname === '/v2/rights/available_elicenses') { log('[NX] dragons available_elicenses -> []'); send({ elicenses: [] }); return true; }
     }
 
-    // baas JWKS (solo las claves; el minteo del token baas/nsa lo capturamos con el 404-log)
-    if (host.includes('baas.nintendo.com') && (pathname === '/1.0.0/certificates' || pathname === '/1.0.0/internal_certificates')) {
-      log('[NX] baas JWKS'); send(baasJWKS); return true;
+    // --- BAAS (cuenta / NSA) ---
+    if (host.includes('baas.nintendo.com')) {
+      // JWKS para verificar los tokens (access/user en internal_certificates, id en certificates).
+      if (pathname === '/1.0.0/certificates' || pathname === '/1.0.0/internal_certificates') {
+        log('[NX] baas JWKS'); send(baasJWKS); return true;
+      }
+      // Login de dispositivo -> token de acceso anonimo (bs:grt=1). Bloqueador actual.
+      if (pathname === '/1.0.0/application/token') {
+        log('[NX] baas /1.0.0/application/token -> accessToken');
+        send({ expiresIn: 10800, accessToken: mkBaasAccessToken(host), tokenType: 'Bearer' });
+        return true;
+      }
+      // login / users aun sin implementar: 404-log para capturar el body real del siguiente paso.
     }
     return false;
   }
@@ -350,7 +376,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v11 (Nintendo dauth/aauth/dragons + captura gRPC) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v12 (BAAS application/token + dauth/aauth/dragons) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
