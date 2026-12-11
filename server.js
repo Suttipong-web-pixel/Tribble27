@@ -321,6 +321,11 @@ const NX = (() => {
       if (pathname === '/v2/elicenses/exercise') { log('[NX] dragons elicenses/exercise -> 200 (derecho online)'); res.writeHead(200); res.end(); return true; }
       if (pathname === '/v2/elicenses/migration_state') { send({ state: 'COMPLETED', migration_state: 'NONE' }); return true; }
       if (pathname === '/v2/rights/available_elicenses') { log('[NX] dragons available_elicenses -> []'); send({ elicenses: [] }); return true; }
+      // Clave de firma para "podar" elicenses caducadas. No tenemos nada que podar: clave dummy.
+      if (pathname === '/v2/signing_key_for_pruning_elicenses/issue') {
+        log('[NX] dragons signing_key_for_pruning_elicenses -> clave dummy');
+        send({ signing_key: pubJwk(acertKey) }); return true;
+      }
     }
 
     // --- BAAS (cuenta / NSA) ---
@@ -413,7 +418,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v13 (BAAS login/devices/snapshot + application-token) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v12 (BAAS application/token + dauth/aauth/dragons) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
