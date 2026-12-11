@@ -381,9 +381,57 @@ const NX = (() => {
     }
     // --- pegasus (desconocido para nosotros): stub ---
     if (host.startsWith('pegasus.')) { log(`[NX] pegasus ${pathname} -> stub vacio`); send({}); return true; }
-    // --- penne (validacion de penne_id de controles parentales): aceptar siempre ---
+    // --- Penne: servicio de notificaciones push (sucesor de NPNS, no login de cuenta).
+    // Esquema real confirmado (kinnay/NintendoClients wiki, Penne-Servers):
+    //   val.*.penne.*  GET  /v1/frontlines     -> current_time, frontline_fqdn, persistent_connection_params_simple
+    //   val.*.penne.*  POST /v1/login_tickets  -> expires_at, frontline_fqdn, issued_at,
+    //                                             persistent_connection_params_simple, ticket
+    //   god.*.penne.*  POST /v1/accounts/<id>/links  (penne_id, password, nsa_id_token) -> nsa_id
+    //   god.*.penne.*  DELETE /v1/accounts/<id>       (penne_id) -> result:"ok"
+    //   god.*.penne.*  DELETE /v1/accounts/<id>/links (penne_id, password) -> nsa_id
+    //   god.*.penne.*  POST /v1/accounts/<id>/notification_tokens (id, application_id) -> notification_token
+    // HALLAZGO: antes respondiamos {valid:true,result:'ok'} a /v1/login_tickets (forma
+    // inventada, no real) -- la consola reintentaba la MISMA peticion ~40s despues porque
+    // nunca recibia el "ticket"/frontline_fqdn/parametros que espera.
+    const pccs = {
+      awake: { count: 2, idle: 60, interval: 10 },
+      sleep: { count: 1440, idle: 60, interval: 10 },
+      ignore_rst: true, retry_count: 2, wait_sec: 3600,
+    };
+    const fro = (h) => `fro-4.${h.split('.').slice(1).join('.')}`; // val.X -> fro-4.X
     if (host.startsWith('val.') && host.includes('.penne.')) {
-      log(`[NX] penne ${pathname} -> valido`); send({ valid: true, result: 'ok' }); return true;
+      const nowIso = () => new Date().toISOString();
+      if (pathname === '/v1/frontlines') {
+        log('[NX] penne /v1/frontlines -> frontline_fqdn+params');
+        send({ current_time: nowIso(), frontline_fqdn: fro(host), persistent_connection_params_simple: pccs });
+        return true;
+      }
+      if (pathname === '/v1/login_tickets') {
+        log('[NX] penne /v1/login_tickets -> ticket+frontline_fqdn+params');
+        const t = now();
+        send({
+          ticket: 'nxpt' + randHex(32),
+          issued_at: t, expires_at: t + 4 * 86400,
+          frontline_fqdn: fro(host),
+          persistent_connection_params_simple: pccs,
+        });
+        return true;
+      }
+    }
+    if (host.startsWith('god.') && host.includes('.penne.')) {
+      const m = pathname.match(/^\/v1\/accounts\/([^/]+)(\/links|\/notification_tokens)?$/);
+      if (m && req.method === 'POST' && m[2] === '/links') {
+        log(`[NX] penne god accounts/${m[1]}/links -> nsa_id`); send({ nsa_id: BAAS_USER_ID }); return true;
+      }
+      if (m && req.method === 'DELETE' && m[2] === '/links') {
+        log(`[NX] penne god DELETE accounts/${m[1]}/links -> nsa_id`); send({ nsa_id: BAAS_USER_ID }); return true;
+      }
+      if (m && req.method === 'POST' && m[2] === '/notification_tokens') {
+        log(`[NX] penne god accounts/${m[1]}/notification_tokens -> token`); send({ notification_token: randHex(18) }); return true;
+      }
+      if (m && req.method === 'DELETE' && !m[2]) {
+        log(`[NX] penne god DELETE accounts/${m[1]} -> ok`); send({ result: 'ok' }); return true;
+      }
     }
 
     // --- Vermillion: pagina web de inicio de sesion / vinculacion de cuenta Nintendo ---
@@ -508,7 +556,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v17 (fix vermillion devices/initialize JSON + bvc HEAD sin cuerpo) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v18 (Penne real: login_tickets/frontlines + god accounts/links) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
