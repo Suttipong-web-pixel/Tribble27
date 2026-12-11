@@ -1,0 +1,162 @@
+# ============================================================
+#  NEXTENDO NETWORK - Atmosphere DNS-MITM (mode NEXTENDO)
+#  Genere par l'app homebrew Nextendo. Derniere ligne qui matche gagne.
+# ============================================================
+
+# --- 1) Tout Nintendo -> serveurs Nextendo ---
+192.168.137.1    *.nintendo.com
+192.168.137.1    *.nintendo.co.jp
+192.168.137.1 accounts.nintendo.com
+192.168.137.1 api.accounts.nintendo.com
+192.168.137.1 m-lp1.baas.nintendo.com
+192.168.137.1 e0d67c509fb203858ebcb2fe3f88c2aa.baas.nintendo.com
+192.168.137.1 cdn-image-e0d67c509fb203858ebcb2fe3f88c2aa.baas.nintendo.com
+192.168.137.1 capi.lp1.op2.nintendo.net
+192.168.137.1 storage.hac.lp1.scsi.srv.nintendo.net
+192.168.137.1 val.hac.penne.srv.nintendo.net
+192.168.137.1 god.hac.lp1.penne.srv.nintendo.net
+192.168.137.1 dauth-lp1.ndas.srv.nintendo.net
+192.168.137.1 aauth.hac.lp1.ndas.srv.nintendo.net
+192.168.137.1    *.srv.nintendo.net
+192.168.137.1    *srv.nintendo.net
+192.168.137.1 g2*.s.n.srv.nintendo.net
+192.168.137.1 g2b309e01-lp1.s.n.srv.nintendo.net
+192.168.137.1 g23380901-lp1.s.n.srv.nintendo.net
+192.168.137.1 g2ee2e300-lp1.s.n.srv.nintendo.net
+192.168.137.1 g26cfaf00-lp1.s.n.srv.nintendo.net
+192.168.137.1 g20de2100-lp1.s.n.srv.nintendo.net
+192.168.137.1 g23932a00-lp1.s.n.srv.nintendo.net
+192.168.137.1 g25c08801-lp1.s.n.srv.nintendo.net
+192.168.137.1 g2df33d01-lp1.s.n.srv.nintendo.net
+192.168.137.1 g21f19300-lp1.s.n.srv.nintendo.net
+192.168.137.1 g21b61a00-lp1.s.n.srv.nintendo.net
+192.168.137.1 g23cb8900-lp1.s.n.srv.nintendo.net
+192.168.137.1 g25b8e100-lp1.s.n.srv.nintendo.net
+192.168.137.1 t-dce9377b-lp1.lp1.t.npln.srv.nintendo.net
+192.168.137.1 t-adf89f68-lp1.lp1.t.npln.srv.nintendo.net
+192.168.137.1 lp1.nso.nintendo.net
+192.168.137.1 app.lp1.five.nintendo.net
+192.168.137.1 t-7b4e32ca-lp1.lp1.t.npln.srv.nintendo.net
+192.168.137.1 api-lp1.znc.srv.nintendo.net
+192.168.137.1 t-4e44e7a0-lp1.lp1.t.npln.srv.nintendo.net
+192.168.137.1 t-50e39f8f-lp1.lp1.t.npln.srv.nintendo.net
+192.168.137.1 t-e1c218b5-lp1.lp1.t.npln.srv.nintendo.net
+192.168.137.1 v3-lp1.vp.n.srv.nintendo.net
+192.168.137.1 gw.hac.lp1.vermillion.srv.nintendo.net
+192.168.137.1 val.hac.lp1.penne.srv.nintendo.net
+192.168.137.1 fro-3.hac.lp1.penne.srv.nintendo.net
+192.168.137.1 dragons.hac.lp1.dragons.nintendo.net
+192.168.137.1    *.npln.nintendo.net
+192.168.137.1 gamesync.npln.nintendo.net
+192.168.137.1 bcat-list-lp1.cdn.nintendo.net
+192.168.137.1 bcat-data-lp1.cdn.nintendo.net
+192.168.137.1 bcat-topics-lp1.cdn.nintendo.net
+192.168.137.1 bvc-hac-lp1.cdn.nintendo.net
+192.168.137.1 fw-api.lp1.nso.nintendo.net
+# >>> FIX popup "es necesario actualizar la consola" (Nextendo changelog v2.0.3):
+# d4c (actualizacion de sistema) NO debe redirigirse al mock. Si lo rediriges, nim
+# guarda un flag persistente de "actualiza". Dejar que resuelvan al Nintendo real.
+# NO descomentar estas 3 lineas.
+#192.168.137.1 atumn.hac.lp1.d4c.nintendo.net
+#192.168.137.1 sun.hac.lp1.d4c.nintendo.net
+#192.168.137.1 aqua.hac.lp1.d4c.nintendo.net
+
+# --- Redirection vers le serveur prive de Demonware (CTR, Diablo III) ---
+51.178.29.194 demonware.net
+51.178.29.194 *.demonware.net
+
+# --- Minecraft Dungeons II (PlayFab, Minecraft, Xbox Live) ---
+#[bedrocklink] 51.178.29.194 83156.playfabapi.com
+#[bedrocklink] 51.178.29.194 vex.minecraftservices.com
+#[bedrocklink] 51.178.29.194 s2s-vex.minecraftservices.com
+#[bedrocklink] 51.178.29.194 xboxlive.com
+#[bedrocklink] 51.178.29.194 *.xboxlive.com
+#[bedrocklink] 51.178.29.194 login.live.com
+
+# --- Ultimate Chicken Horse (brainCloud RPC + relais regionaux) ---
+51.178.29.194 api.braincloudservers.com
+51.178.29.194 na.ultimatechickenhorseserver.com
+51.178.29.194 eu.ultimatechickenhorseserver.com
+51.178.29.194 ap.ultimatechickenhorseserver.com
+
+# --- Dragon Ball FighterZ (API Bandai Namco, avant tout trafic NEX) ---
+51.178.29.194 dbf.channel.or.jp
+
+# --- Friday the 13th: The Game (backend REST IllFonic, apres le Register NEX) ---
+51.178.29.194 nswitch.f13.illfonic.com
+
+# --- Among Us (login Epic Online Services, compte Innersloth, matchmakers regionaux) ---
+51.178.29.194 api.epicgames.dev
+51.178.29.194 backend.innersloth.com
+51.178.29.194 matchmaker.among.us
+51.178.29.194 matchmaker-eu.among.us
+51.178.29.194 matchmaker-as.among.us
+
+# --- Guilty Gear -Strive- (Arc System Works API + matchmaking) ---
+51.178.29.194 switch-ggst-game.guiltygear.com
+51.178.29.194 prod-switch-match-ggst-game.guiltygear.com
+51.178.29.194 prod-to3match-ggst-game.guiltygear.com
+
+# --- Sonic Racing: CrossWorlds (SEGA API/CDN + Epic TURN relay) ---
+51.178.29.194 prod-api.sora-online.net
+51.178.29.194 prod-cdn.sora-online.net
+51.178.29.194 turn.rtcp.on.epicgames.com
+
+# --- UNO / Just Dance 2022 (Ubisoft services, routed by application) ---
+45.131.65.148 public-ubiservices.ubi.com
+45.131.65.148 public-ws-ubiservices.ubi.com
+45.131.65.148 jd.ubisoft.com
+45.131.65.148 phonescoring.jd.ubisoft.com
+45.131.65.148 v2.phonescoring.jd.ubisoft.com
+
+# --- World War Z (Saber Hydra API + RedLynx dispatcher) ---
+51.178.29.194 wwz.wwzapi.com
+51.178.29.194 wwz-production.wwzapi.com
+51.178.29.194 wwzprod.wwzapi.com
+51.178.29.194 rlx.hydrapi.net
+51.178.29.194 rlxp1a1l.hydrapi.net
+
+# --- 2) NAT-check #2 : IP differente de nncs1 (sinon MK8 test-103) ---
+164.132.111.120  nncs2-*.n.n.srv.nintendo.net
+
+# --- 3) ANTI-BAN : telemetrie -> notre puits, PAS un trou noir ---
+51.178.29.194          receive-%.dg.srv.nintendo.net
+51.178.29.194          receive-%.er.srv.nintendo.net
+
+# --- 4) d4c (MAJ systeme) -> NON REDIRIGE ---
+# NE PAS null-router : nim stocke un flag persistant.
+
+
+# --- 5) conntest (browser connectivity check) -> serveur conntest Nextendo ---
+# Le vrai Nintendo bloque parfois le conntest → "This feature is not available".
+# On le redirige vers notre serveur qui repond X-Organization: Nintendo + 200 OK.
+51.178.29.194 conntest.nintendowifi.net
+51.178.29.194 ctest.cdn.nintendo.net
+
+# --- BedrockLink route (managed by the BedrockLink overlay) ---
+104.238.130.180 play.galaxite.net
+# --- end of BedrockLink route ---
+
+
+192.168.137.1 gosca25.blazeredirector.ea.com
+192.168.137.1 spring25.client.blazeredirector.ea.com
+192.168.137.1 accounts.ea.com
+192.168.137.1 accounts.grpc.ea.com
+192.168.137.1 signin.ea.com
+192.168.137.1 gateway.ea.com
+192.168.137.1 gateway.grpc.ea.com
+192.168.137.1 gcs.ea.com
+192.168.137.1 accounts.grpc.ea.com
+192.168.137.1 gateway.grpc.ea.com
+192.168.137.1 dauth-lp1.ndas.srv.nintendo.net
+192.168.137.1 dcert-lp1.ndas.srv.nintendo.net
+192.168.137.1 aauth-lp1.ndas.srv.nintendo.net
+192.168.137.1 aauth.hac.lp1.ndas.srv.nintendo.net
+192.168.137.1 acert-lp1.ndas.srv.nintendo.net
+192.168.137.1 dragons.hac.lp1.dragons.nintendo.net
+192.168.137.1 *.baas.nintendo.com
+192.168.137.1 *.npln.srv.nintendo.net
+
+# >>> HoraceNet (gestionado por el overlay, no editar)
+192.168.40.50 api.hac.%.argta.srv.nintendo.net api.hac.lp1.argta.srv.nintendo.net
+# <<< HoraceNet
