@@ -361,6 +361,70 @@ const NX = (() => {
       if (pathname === '/1.0.0/devices/snapshot') { log('[NX] baas /1.0.0/devices/snapshot -> {}'); send({}); return true; }
       // resto sin implementar: 404-log para capturar el siguiente paso.
     }
+
+    // --- eShop (beach) / BCAT (bcat-topics, bcat-list, bvc): stubs sin contenido ---
+    if (host.startsWith('beach.')) { log(`[NX] eshop ${pathname} -> stub vacio`); send({}); return true; }
+    if (host.startsWith('bcat-topics') || host.startsWith('bcat-list') || host.startsWith('bvc-')) {
+      log(`[NX] bcat ${host}${pathname} -> sin topics/listas`);
+      send({ topics: [], list: [] }); return true;
+    }
+    // --- pegasus (desconocido para nosotros): stub ---
+    if (host.startsWith('pegasus.')) { log(`[NX] pegasus ${pathname} -> stub vacio`); send({}); return true; }
+    // --- penne (validacion de penne_id de controles parentales): aceptar siempre ---
+    if (host.startsWith('val.') && host.includes('.penne.')) {
+      log(`[NX] penne ${pathname} -> valido`); send({ valid: true, result: 'ok' }); return true;
+    }
+
+    // --- Vermillion: pagina web de inicio de sesion / vinculacion de cuenta Nintendo ---
+    // Esto corre dentro del WebApplet del sistema (navegador embebido), no dentro del juego.
+    // Aun no sabemos el formato exacto de sus parametros: logueamos todo y mandamos un login
+    // generico estilo Nextendo; si detectamos un parametro de retorno (redirect_uri / callback /
+    // algo con "npf" o "://"), al enviar el formulario redirigimos ahi con un code de prueba.
+    if (host.includes('.vermillion.')) {
+      const fullUrl = req.url || pathname;
+      log(`[NX] VERMILLION ${req.method} ${host}${fullUrl}`);
+      let qp = {};
+      try { qp = Object.fromEntries(new URL(fullUrl, `https://${host}`).searchParams); } catch (e) {}
+      log(`[NX] VERMILLION query: ${JSON.stringify(qp)}`);
+      if (req.method === 'POST') {
+        log(`[NX] VERMILLION POST body: ${body.toString('utf8').slice(0, 500)}`);
+      }
+      let redirectKey = Object.keys(qp).find((k) => /redirect|callback/i.test(k)) ||
+        Object.keys(qp).find((k) => /^npf|:\/\//.test(qp[k] || ''));
+      const redirectTarget = redirectKey ? qp[redirectKey] : null;
+      const state = qp.state || qp.nonce || '';
+      if (req.method === 'POST' && pathname.endsWith('/login')) {
+        const code = 'nxlogin' + randHex(16);
+        const sep = redirectTarget && redirectTarget.includes('#') ? '&' : '#';
+        const dest = redirectTarget ? `${redirectTarget}${sep}code=${code}&state=${encodeURIComponent(state)}` : null;
+        log(`[NX] VERMILLION login -> redirectTarget=${redirectTarget || '(ninguno)'} dest=${dest || '(ninguno)'}`);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(dest
+          ? `<!doctype html><meta charset="utf-8"><script>location.href=${JSON.stringify(dest)};</script>`
+          : `<!doctype html><meta charset="utf-8"><body>No se detecto a donde volver (revisa mock-server.log, VERMILLION query).</body>`);
+        return true;
+      }
+      // GET inicial: pagina de login generica (acepta cualquier usuario/clave, como dauth).
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html><head><meta charset="utf-8">
+<title>Nintendo Account</title>
+<style>
+body{font-family:sans-serif;background:#2d2d2d;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+.box{background:#3a3a3a;padding:32px;border-radius:8px;width:300px;text-align:center}
+input{width:100%;box-sizing:border-box;padding:10px;margin:8px 0;border-radius:4px;border:none}
+button{width:100%;padding:10px;border-radius:4px;border:none;background:#e60012;color:#fff;font-weight:bold;cursor:pointer}
+</style></head><body>
+<div class="box">
+<h3>Iniciar sesion</h3>
+<form method="POST" action="${pathname}${pathname.endsWith('/login') ? '' : '/login'}${fullUrl.includes('?') ? fullUrl.slice(fullUrl.indexOf('?')) : ''}">
+<input name="email" placeholder="correo" value="dev@fc27-mock.local">
+<input name="password" type="password" placeholder="contrasena" value="x">
+<button type="submit">Entrar</button>
+</form>
+</div></body></html>`);
+      return true;
+    }
+
     return false;
   }
 
@@ -422,7 +486,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v14 (BAAS application/token+login+devices/snapshot, dauth/aauth/dragons+signing_key) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v16 (+ vermillion login web, eshop/bcat/pegasus/penne stubs) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
