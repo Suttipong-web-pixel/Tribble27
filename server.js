@@ -179,7 +179,7 @@ const NX = (() => {
     return JSON.stringify({ keys: [{ kty: 'RSA', use: 'sig', alg: 'RS256', kid, n: j.n, e: j.e }] });
   }
   function signJWT(header, payload, privPem) {
-    const data = b64url(JSON.stringify(header)) + '.' + b64url(JSON.stringify(payload));
+    const data = b64url(JSON.stringify(header)) + '.' + b64url(typeof payload === 'string' ? payload : JSON.stringify(payload));
     const sig = crypto.sign('RSA-SHA256', Buffer.from(data), privPem);
     return data + '.' + b64url(sig);
   }
@@ -241,6 +241,28 @@ const NX = (() => {
       typ: 'token', 'bs:grt': 1, 'bs:sts': [385],
       nintendo: { dt: 'NX Prod 1', pc: 'HAC', di: deviceID, sn: serial, ist: false } },
     baasKey);
+
+  // Usuario "dispositivo" fijo (la consola lo pide en /devices/snapshot: 231b837d597229d5).
+  const BAAS_USER_ID = '231b837d597229d5';
+  // bs:sts contiene enteros > 2^53: se emite como literal exacto (JS los redondearia).
+  const BAAS_USER_STS = '[10414578180576298,272640,1,0,0,19316357715722240,16]';
+  const mkBaasUserToken = (host, deviceAcctId) => {
+    const payload = JSON.stringify({
+      sub: BAAS_USER_ID, aud: BAAS_AUD, exp: now() + 10800, iat: now(), iss: `https://${host}`, jti: uuid4(),
+      typ: 'token', 'bs:grt': 2, 'bs:did': deviceAcctId, 'bs:sts': '@@STS@@' }).replace('"@@STS@@"', BAAS_USER_STS);
+    return signJWT({ jku: `https://${host}/1.0.0/internal_certificates`, kid: BAAS_ACCESS_KID, typ: 'JWT', alg: 'RS256' }, payload, baasKey);
+  };
+  const mkBaasIdToken = (host, deviceAcctId, appAuthToken) => {
+    const p = { sub: BAAS_USER_ID, aud: BAAS_AUD, exp: now() + 10800, iat: now(), iss: `https://${host}`, jti: uuid4(),
+      typ: 'id_token', 'bs:did': deviceAcctId };
+    if (appAuthToken) {
+      let n = {};
+      try { n = JSON.parse(Buffer.from(appAuthToken.split('.')[1], 'base64url').toString('utf8')).nintendo || {}; } catch (e) {}
+      p.nintendo = { ai: n.ai || '0100000000001014', av: n.av || '00000000', at: now(), edi: n.edi || randB64(60),
+        ph: 'GAME_SERVER', opp: 'MEMBERSHIP_REQUIRED', hm: true };
+    }
+    return signJWT({ jku: `https://${host}/1.0.0/certificates`, kid: BAAS_ID_KID, typ: 'JWT', alg: 'RS256' }, p, baasKey);
+  };
 
   const isNintendo = (host) => /\.nintendo\.(net|com)$/.test(host);
 
@@ -313,7 +335,22 @@ const NX = (() => {
         send({ expiresIn: 10800, accessToken: mkBaasAccessToken(host), tokenType: 'Bearer' });
         return true;
       }
-      // login / users aun sin implementar: 404-log para capturar el body real del siguiente paso.
+      // Login de cuenta de dispositivo (con/sin appAuthNToken).
+      if (pathname === '/1.0.0/login') {
+        const form = new URLSearchParams(body.toString('utf8'));
+        const did = form.get('id') || '62b59faad4ea3423';
+        const aat = form.get('appAuthNToken') || '';
+        log(`[NX] baas /1.0.0/login id=${did} appAuthNToken=${aat ? 'si' : 'no'} -> user+idToken`);
+        const t = now();
+        const resp = { expiresIn: 10800,
+          user: { id: BAAS_USER_ID, createdAt: t - 86400, updatedAt: t, analyticsOptedIn: false, country: form.get('naCountry') || 'CO',
+            language: 'en-US', timezone: { name: 'UTC', utcOffsetSeconds: 0 }, birthday: '1990-01-01', gender: 'unspecified', isChild: false },
+          idToken: mkBaasIdToken(host, did, aat), accessToken: mkBaasUserToken(host, did), tokenType: 'Bearer' };
+        if (aat) resp.summary = { nintendo: { hasMembership: true } };
+        send(resp); return true;
+      }
+      if (pathname === '/1.0.0/devices/snapshot') { log('[NX] baas /1.0.0/devices/snapshot -> {}'); send({}); return true; }
+      // resto sin implementar: 404-log para capturar el siguiente paso.
     }
     return false;
   }
@@ -376,7 +413,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v12 (BAAS application/token + dauth/aauth/dragons) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v13 (BAAS login/devices/snapshot + application-token) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
