@@ -255,12 +255,20 @@ const NX = (() => {
   const mkBaasIdToken = (host, deviceAcctId, appAuthToken) => {
     const p = { sub: BAAS_USER_ID, aud: BAAS_AUD, exp: now() + 10800, iat: now(), iss: `https://${host}`, jti: uuid4(),
       typ: 'id_token', 'bs:did': deviceAcctId };
+    // SIEMPRE emitimos el claim `nintendo` con hm:true (membresia activa), venga o no
+    // el appAuthNToken. CLAVE del bug "este usuario no puede utilizar las funciones en
+    // linea": el login de CREAR/IMPORTAR el usuario (Linkalho) llega SIN appAuthNToken;
+    // la consola fija el estado NSA del perfil a partir de ESTE idToken. Si va sin
+    // nintendo.hm, marca al usuario "sin online" de forma persistente (aunque luego
+    // mandemos tokens correctos). Antes el claim estaba dentro de `if (appAuthToken)`
+    // -> en el import se perdia. nx-account de Nextendo siempre lo incluia: por eso
+    // alla no aparecia el error.
+    let n = {};
     if (appAuthToken) {
-      let n = {};
       try { n = JSON.parse(Buffer.from(appAuthToken.split('.')[1], 'base64url').toString('utf8')).nintendo || {}; } catch (e) {}
-      p.nintendo = { ai: n.ai || '0100000000001014', av: n.av || '00000000', at: now(), edi: n.edi || randB64(60),
-        ph: 'GAME_SERVER', opp: 'MEMBERSHIP_REQUIRED', hm: true };
     }
+    p.nintendo = { ai: n.ai || '0100000000001014', av: n.av || '00000000', at: now(), edi: n.edi || randB64(60),
+      ph: 'GAME_SERVER', opp: 'MEMBERSHIP_REQUIRED', hm: true };
     return signJWT({ jku: `https://${host}/1.0.0/certificates`, kid: BAAS_ID_KID, typ: 'JWT', alg: 'RS256' }, p, baasKey);
   };
 
@@ -584,7 +592,7 @@ server.on('request', (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  log(`fc27-mock-server v20 (d4c NO redirigido = fix popup actualizar; conntest X-Organization) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
+  log(`fc27-mock-server v21 (idToken SIEMPRE con nintendo.hm:true = fix "usuario sin funciones en linea" al importar cuenta) escuchando en 0.0.0.0:${PORT} (TLS, ALPN h2+http/1.1)`);
   log(`Logs tambien en: ${LOG_FILE}`);
 });
 
